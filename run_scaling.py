@@ -308,8 +308,8 @@ def main():
     parser.add_argument("--ppn", type=int, default=1,
                         help="MPI ranks per node (default 1; Aurora is 12). "
                              "nprocs for each sweep point = nodes*ppn, actually launched via mpiexec.")
-    parser.add_argument("--max-grid-size", type=int, default=32,
-                        help="AMReX box tile size (default 32). Kept independent of --sizes so the "
+    parser.add_argument("--max-grid-size", type=int, default=64,
+                        help="AMReX box tile size (default 64). Kept independent of --sizes so the "
                              "domain is decomposed into multiple boxes for multi-rank runs. Local mode only; "
                              "batch mode uses the bench default.")
     parser.add_argument("--lattice", type=str, default=None)
