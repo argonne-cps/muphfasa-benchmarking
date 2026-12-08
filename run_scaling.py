@@ -21,6 +21,15 @@ Restart the timed region from a checkpoint (e.g. one written by --save-checkpoin
       --restart /flare/proj/$USER/muphfasa-benchmarking-runs/tgv3d_1024_4nodes_123/chk0000550
   # --warmup/--steps then count from the checkpoint's step; the size must match the checkpoint.
 
+Validation runs (batch mode): the validating stage runs multi-node under the same mpiexec +
+GPU binding as performance, and its copied validate inputs can be rewritten like the perf
+inputs. --validate-max-step / --validate-override are forwarded to batch/generate.py:
+  python3 run_scaling.py --case tgv3d --sizes 1024 --nodes 4 --stages validating \\
+      --validate-max-step 200 --validate-override units.Re=1600 --dry-run
+  # higher-Re lid2d validation, e.g.: --validate-override units.Re=1000 --validate-max-step 20000
+  # (grid.ncells/lbm.lattice_type from --sizes/--lattice are applied too; without these flags
+  #  the copied validate inputs run unmodified)
+
 Queue limits (batch mode): every sweep point's node count and --walltime are checked against the Aurora
 queue it will go to (--queue, else chosen from the node count: debug 1-2, debug-scaling 2-256, prod 256+;
 prod's walltime cap depends on the node count). All violations are listed and nothing is generated:
@@ -268,6 +277,10 @@ def _run_batch_generate(args, dim: int, lattice: str):
             cmd += ["--save-checkpoint"]
         if args.restart:
             cmd += ["--restart", args.restart]
+        if args.validate_max_step is not None:
+            cmd += ["--validate-max-step", str(args.validate_max_step)]
+        for ov in args.validate_override:
+            cmd += ["--validate-override", ov]
         if args.outdir:
             cmd += ["--outdir", str(args.outdir)]
         if args.dry_run:
@@ -342,6 +355,16 @@ def main():
                              "count from the checkpoint's step (default per dim: 2D=100/2000, 3D=50/500). The "
                              "checkpoint must have the same domain as the run (--sizes); batch mode checks it on "
                              "the compute node, local mode checks it up front.")
+    parser.add_argument("--validate-max-step", type=int, default=None, metavar="N",
+                        help="batch mode: validating stage overrides sim.max_step with N in the copied validate "
+                             "inputs (default: leave the inputs file's sim.max_step alone). Forwarded to "
+                             "batch/generate.py")
+    parser.add_argument("--validate-override", action="append", default=[], metavar="KEY=VALUE",
+                        help="batch mode: validating stage overrides a setting in the copied validate inputs, "
+                             "e.g. units.Re=1000 (repeatable; forwarded to batch/generate.py). With "
+                             "--validate-max-step or any --validate-override the copied inputs are rewritten "
+                             "(grid.ncells/lbm.lattice_type from --sizes/--lattice, plus these); without them "
+                             "they run unmodified")
     parser.add_argument("--input-info", action="store_true",
                         help="check the run settings with muphfasa's input_info (external/muphfasa/util/input_info, "
                              "must be built there; a warning is printed if not): full report for the first sweep "

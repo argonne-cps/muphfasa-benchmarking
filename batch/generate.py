@@ -18,7 +18,11 @@ Each script can include any combination of three stages (in order):
 
   compiling    build bench (+ validate) exes with MPI+SYCL
   validating   run correctness checks (priority: external/muphfasa/tests/regression/*
-               over this repo's benchmarks/*/validate when both exist)
+               over this repo's benchmarks/*/validate when both exist). Multi-node,
+               under the same mpiexec + GPU binding as performance. The copied
+               validate inputs run unmodified unless --validate-max-step /
+               --validate-override are given (then they are rewritten via
+               apply_override, like the performance stage rewrites inputs.bench)
   performance  run bench.cpp for MLUPS and log via perf.py
 
 Pick stages with --stages. Default is all three. Examples:
@@ -34,6 +38,13 @@ Pick stages with --stages. Default is all three. Examples:
 
     # Compile + validate, skip perf
     python3 batch/generate.py --case lid2d --nodes 2 --stages compiling validating
+
+    # Validate at a larger grid / higher Re: the validating stage runs multi-node
+    # (mpiexec -n $((NNODES*PPN)) --ppn $PPN + GPU binding, like performance) and
+    # rewrites the copied validate inputs in the flare validate dir
+    # (grid.ncells/lbm.lattice_type from --size/--lattice, plus these overrides)
+    python3 batch/generate.py --case lid2d --nodes 2 --size 2048 --stages validating \
+        --validate-override units.Re=1000 --validate-max-step 20000
 
     # Explicit all
     python3 batch/generate.py --case lid2d --nodes 2 --stages compiling validating performance
@@ -156,6 +167,42 @@ export https_proxy=http://proxy.alcf.anl.gov:3128
 
 """
 
+# Shared by the validating and performance stages, emitted once per script before the
+# stage blocks. These go in verbatim (not .format'd), so shell ${VAR} uses single braces.
+APPLY_OVERRIDE_SNIPPET = """# Rewrite a key in an inputs file: drop its stock line(s), re-add at the end, so the
+# file alone reproduces the run (no command-line overrides).
+apply_override() {
+  local file="$1"; shift
+  local key="$1"; shift
+  sed -i -E "/^[[:space:]]*${key//./[.]}[[:space:]]*=/d" "$file"
+  echo "$key = $*" >> "$file"
+}
+"""
+
+# GPU binding per https://docs.alcf.anl.gov/aurora/running-jobs-aurora/#binding-mpi-ranks-to-gpus
+# Each Aurora node has 6 PVC GPUs x 2 tiles = 12 tiles. PPN=12 is "explicit scaling"
+# (1 rank/tile) via gpu_tile_compact.sh; PPN=6 is "implicit" (1 rank/GPU) via
+# gpu_dev_compact.sh. The wrapper sets ZE_AFFINITY_MASK per rank (requires
+# ZE_FLAT_DEVICE_HIERARCHY=COMPOSITE, the Aurora default). The --cpu-bind list
+# below reserves cores 0 and 52 for the OS (Mar 2025+) and gives each rank
+# compact cores on its socket. Shared by the validating and performance stages.
+SELECT_LAUNCH_VARS = """
+if [ "$PPN" -eq 12 ]; then
+  CPU_BIND="--cpu-bind=list:1-8:9-16:17-24:25-32:33-40:41-48:53-60:61-68:69-76:77-84:85-92:93-100"
+  GPU_WRAPPER="gpu_tile_compact.sh"
+elif [ "$PPN" -eq 6 ]; then
+  CPU_BIND="--cpu-bind=list:1-16:17-32:33-48:53-68:69-84:85-100"
+  GPU_WRAPPER="gpu_dev_compact.sh"
+else
+  # Generic fallback: let MPICH place ranks, but still bind via wrapper
+  CPU_BIND="--cpu-bind=depth --depth=8"
+  GPU_WRAPPER="gpu_tile_compact.sh"
+fi
+"""
+
+LAUNCH_COMMON = ("# ── Shared launch helpers (used by the validating and performance stages) ──\n"
+                 + APPLY_OVERRIDE_SNIPPET + SELECT_LAUNCH_VARS)
+
 # These blocks go through .format(validate_compile=...) / .format(validate_run=...)
 # so shell ${VAR} must be written as ${{VAR}} to survive Python formatting.
 COMPILING_BLOCK = """
@@ -212,16 +259,12 @@ VALIDATE_RUN_KNOWN = """if [ -d "{validate_dir}" ]; then
   cp "$VALIDATE_EXE" "$VALIDATE_FLARE_DIR"/
   cp "$VALIDATE_INPUTS" "$VALIDATE_FLARE_DIR"/ 2>/dev/null || cp -r "$VALIDATE_INPUTS" "$VALIDATE_FLARE_DIR"/ 2>/dev/null || true
   echo "Validate flare dir: $VALIDATE_FLARE_DIR (pwd before: $PWD)"
-  # Validate runs are small (N=32-64) — single rank is sufficient
   VALIDATE_EXE_NAME=$(basename "$VALIDATE_EXE")
-  if [ "$NNODES" -gt 1 ]; then
-    VALIDATE_CMD="mpiexec -n 1 --ppn 1 ./$VALIDATE_EXE_NAME $VALIDATE_INPUTS_NAME"
-  else
-    VALIDATE_CMD="./$VALIDATE_EXE_NAME $VALIDATE_INPUTS_NAME"
-  fi
+  # Same launch as the performance stage: all nodes/ranks, GPU binding from $PPN
+  VALIDATE_CMD="mpiexec -n $((NNODES*PPN)) --ppn $PPN $CPU_BIND $GPU_WRAPPER ./$VALIDATE_EXE_NAME $VALIDATE_INPUTS_NAME"
+{validate_settings}
   VALIDATE_LOG="validate_${{CASE}}_${{SIZE}}.log"
-  # The copied inputs file is run unmodified, so command + inputs fully describe the run
-  echo "# Command: $VALIDATE_CMD   (cwd: $VALIDATE_FLARE_DIR)" | tee "$VALIDATE_FLARE_DIR/$VALIDATE_LOG"
+{validate_log_header}
   (cd "$VALIDATE_FLARE_DIR" && $VALIDATE_CMD 2>&1 | tee -a "$VALIDATE_LOG")
   echo "Validate log: $VALIDATE_FLARE_DIR/validate_${{CASE}}_${{SIZE}}.log"
 else
@@ -270,48 +313,26 @@ echo "  PWD after cd: $PWD"
 # Record this run's settings in the run directory's copy of the inputs file: each
 # key is dropped from the stock inputs.bench and re-added at the end, so
 # `./$EXE_NAME inputs.bench` alone reproduces the run (no command-line overrides).
-apply_override() {
-  local key="$1"; shift
-  sed -i -E "/^[[:space:]]*${key//./[.]}[[:space:]]*=/d" inputs.bench
-  echo "$key = $*" >> inputs.bench
-}
+# apply_override() is defined once in the shared launch helpers above.
 {
   echo ""
   echo "# ── Run settings written by the batch script (job ${PBS_JOBID:-local}) ──"
 } >> inputs.bench
-apply_override grid.ncells "$NCELLS"
-apply_override lbm.lattice_type "$LATTICE"
-apply_override amr.plot_int -1
-apply_override bench.warmup "$WARMUP"
-apply_override bench.steps "$STEPS"
-apply_override bench.save_checkpoint "$SAVE_CHECKPOINT"
+apply_override inputs.bench grid.ncells "$NCELLS"
+apply_override inputs.bench lbm.lattice_type "$LATTICE"
+apply_override inputs.bench amr.plot_int -1
+apply_override inputs.bench bench.warmup "$WARMUP"
+apply_override inputs.bench bench.steps "$STEPS"
+apply_override inputs.bench bench.save_checkpoint "$SAVE_CHECKPOINT"
 if [ -n "$RESTART" ]; then
   if [ ! -f "$RESTART/Header" ]; then echo "ERROR: restart checkpoint $RESTART not found (no Header file)"; exit 1; fi
-  apply_override amr.restart "$RESTART"
+  apply_override inputs.bench amr.restart "$RESTART"
   echo "# restart: sim.max_step above is unused; bench runs bench.warmup + bench.steps steps after the checkpoint" >> inputs.bench
 else
-  apply_override sim.max_step $((WARMUP+STEPS))
+  apply_override inputs.bench sim.max_step $((WARMUP+STEPS))
 fi
 echo "  run inputs (stock inputs.bench + run settings): $RUN_DIR/inputs.bench"
 
-# GPU binding per https://docs.alcf.anl.gov/aurora/running-jobs-aurora/#binding-mpi-ranks-to-gpus
-# Each Aurora node has 6 PVC GPUs x 2 tiles = 12 tiles. PPN=12 is "explicit scaling"
-# (1 rank/tile) via gpu_tile_compact.sh; PPN=6 is "implicit" (1 rank/GPU) via
-# gpu_dev_compact.sh. The wrapper sets ZE_AFFINITY_MASK per rank (requires
-# ZE_FLAT_DEVICE_HIERARCHY=COMPOSITE, the Aurora default). The --cpu-bind list
-# below reserves cores 0 and 52 for the OS (Mar 2025+) and gives each rank
-# compact cores on its socket.
-if [ "$PPN" -eq 12 ]; then
-  CPU_BIND="--cpu-bind=list:1-8:9-16:17-24:25-32:33-40:41-48:53-60:61-68:69-76:77-84:85-92:93-100"
-  GPU_WRAPPER="gpu_tile_compact.sh"
-elif [ "$PPN" -eq 6 ]; then
-  CPU_BIND="--cpu-bind=list:1-16:17-32:33-48:53-68:69-84:85-100"
-  GPU_WRAPPER="gpu_dev_compact.sh"
-else
-  # Generic fallback: let MPICH place ranks, but still bind via wrapper
-  CPU_BIND="--cpu-bind=depth --depth=8"
-  GPU_WRAPPER="gpu_tile_compact.sh"
-fi
 
 RUN_CMD=(mpiexec -n $((NNODES * PPN)) --ppn $PPN $CPU_BIND $GPU_WRAPPER ./$EXE_NAME inputs.bench)
 {
@@ -345,6 +366,78 @@ def resolve_validate_dir(case: str) -> str | None:
     return primary or secondary
 
 
+def parse_validate_overrides(raw) -> list:
+    """--validate-override KEY=VALUE strings -> [(key, value), ...], rejecting bad keys."""
+    out = []
+    for item in raw:
+        key, sep, value = item.partition("=")
+        if not sep or not key:
+            raise SystemExit(f"--validate-override expects KEY=VALUE, got {item!r}")
+        if any(c.isspace() for c in key):
+            raise SystemExit(f"--validate-override key {key!r} must not contain whitespace/newlines "
+                             f"(got {item!r})")
+        out.append((key, value))
+    return out
+
+
+def validate_settings_lines(validate_max_step, validate_overrides) -> list:
+    """Shell lines that rewrite the copied validate inputs in the flare validate dir.
+
+    Empty when no overrides are requested (the copied inputs then run unmodified).
+    Otherwise: grid.ncells/lbm.lattice_type from the baked-in --size/--lattice, then
+    sim.max_step (--validate-max-step) and each --validate-override, all via the shared
+    apply_override() — the same mechanism the performance stage uses on inputs.bench.
+    The settings header comment is appended so the flare dir alone reproduces the run.
+    """
+    if validate_max_step is None and not validate_overrides:
+        return []
+    target = '"$VALIDATE_FLARE_DIR/$VALIDATE_INPUTS_NAME"'
+    lines = [
+        '  # Run settings (--size/--lattice plus --validate-max-step/--validate-override) are',
+        '  # written into the copied validate inputs, so the flare dir alone reproduces the run:',
+        '  if [ -f "$VALIDATE_FLARE_DIR/$VALIDATE_INPUTS_NAME" ]; then',
+        '    {',
+        '      echo ""',
+        '      echo "# ── Run settings written by the batch script (job ${PBS_JOBID:-local}) ──"',
+        '    } >> "$VALIDATE_FLARE_DIR/$VALIDATE_INPUTS_NAME"',
+        f'    apply_override {target} grid.ncells "$NCELLS"',
+        f'    apply_override {target} lbm.lattice_type "$LATTICE"',
+    ]
+    if validate_max_step is not None:
+        lines.append(f'    apply_override {target} sim.max_step {int(validate_max_step)}')
+    for key, value in validate_overrides:
+        lines.append(f'    apply_override {target} {key} "{value}"')
+    lines += [
+        '  else',
+        '    echo "WARNING: copied validate inputs $VALIDATE_FLARE_DIR/$VALIDATE_INPUTS_NAME is not a regular file — overrides not applied"',
+        '  fi',
+    ]
+    return lines
+
+
+def validate_log_header_lines(with_settings, validate_max_step, validate_overrides) -> list:
+    """Shell lines writing the '# Command:' header of the validate log.
+
+    Without overrides: the single-line header noting the inputs run unmodified. With
+    overrides: the same multi-line '# Command:' + settings style as the performance stage.
+    """
+    if not with_settings:
+        return [
+            '  # The copied inputs file is run unmodified, so command + inputs fully describe the run',
+            '  echo "# Command: $VALIDATE_CMD   (cwd: $VALIDATE_FLARE_DIR)" | tee "$VALIDATE_FLARE_DIR/$VALIDATE_LOG"',
+        ]
+    vms = str(validate_max_step) if validate_max_step is not None else "none"
+    vo = " ".join(f"{k}={v}" for k, v in validate_overrides) or "none"
+    return [
+        '  {',
+        '    echo "# Command: $VALIDATE_CMD"',
+        '    echo "# cwd: $VALIDATE_FLARE_DIR"',
+        f'    echo "# case=$CASE size=$SIZE lattice=$LATTICE nodes=$NNODES ppn=$PPN ncells=$NCELLS '
+        f'validate_max_step={vms} validate_overrides={vo}"',
+        '  } | tee "$VALIDATE_FLARE_DIR/$VALIDATE_LOG"',
+    ]
+
+
 def parse_args():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--case", "--cases", dest="cases", nargs="+", required=True,
@@ -370,6 +463,15 @@ def parse_args():
                         "written by --save-checkpoint). --warmup/--steps then count from the checkpoint's step, so "
                         "the run advances warmup+steps steps beyond it. Must match the domain size (--size). "
                         "Resolved to an absolute path; it is checked on the compute node at run time.")
+    p.add_argument("--validate-max-step", type=int, default=None, metavar="N",
+                   help="validating stage: override sim.max_step with N in the copied validate inputs "
+                        "(default: leave the inputs file's sim.max_step alone)")
+    p.add_argument("--validate-override", action="append", default=[], metavar="KEY=VALUE",
+                   help="validating stage: override a setting in the copied validate inputs, e.g. "
+                        "units.Re=1000 (repeatable; keys must not contain whitespace). Applied after "
+                        "grid.ncells/lbm.lattice_type/sim.max_step. With --validate-max-step or any "
+                        "--validate-override the copied inputs are rewritten via apply_override; "
+                        "without them they run unmodified")
     p.add_argument("--outdir", type=Path, default=REPO_ROOT / "batch" / "generated",
                    help="output directory (default batch/generated/)")
     p.add_argument("--product", action=argparse.BooleanOptionalAction, default=True,
@@ -604,6 +706,14 @@ def main():
             print(f"warning: --restart with several sizes {sizes}: a checkpoint has one fixed domain size, so "
                   "every run whose size differs from the checkpoint will abort at startup", file=sys.stderr)
 
+    validate_max_step = args.validate_max_step
+    validate_overrides = parse_validate_overrides(args.validate_override)
+    if (validate_max_step is not None or validate_overrides) and "validating" not in stages_sorted:
+        print("warning: --validate-max-step/--validate-override only apply to the validating stage, "
+              "which is not selected; ignoring them", file=sys.stderr)
+        validate_max_step = None
+        validate_overrides = []
+
     if args.product:
         combos = list(itertools.product(cases, nodes_list, sizes))
     else:
@@ -666,6 +776,11 @@ def main():
 
         blocks = []
 
+        # Shared launch helpers (apply_override + PPN -> CPU_BIND/GPU_WRAPPER), emitted
+        # once per script before the stage blocks that launch anything
+        if "validating" in stages_sorted or "performance" in stages_sorted:
+            blocks.append(LAUNCH_COMMON)
+
         if "compiling" in stages_sorted:
             if validate_dir and (REPO_ROOT / validate_dir).is_dir():
                 vcomp = VALIDATE_COMPILE_SNIPPET.format(validate_dir=validate_dir)
@@ -675,7 +790,13 @@ def main():
 
         if "validating" in stages_sorted:
             if validate_dir:
-                vrun = VALIDATE_RUN_KNOWN.format(validate_dir=validate_dir)
+                with_settings = validate_max_step is not None or bool(validate_overrides)
+                vrun = VALIDATE_RUN_KNOWN.format(
+                    validate_dir=validate_dir,
+                    validate_settings="\n".join(validate_settings_lines(validate_max_step, validate_overrides)),
+                    validate_log_header="\n".join(
+                        validate_log_header_lines(with_settings, validate_max_step, validate_overrides)),
+                )
             else:
                 vrun = VALIDATE_RUN_NONE
             blocks.append(VALIDATING_BLOCK.format(validate_run=vrun))

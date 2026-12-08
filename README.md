@@ -72,6 +72,14 @@ python3 batch/generate.py --case lid3d --nodes 4 --size 256 --lattice D3Q19
 python3 batch/generate.py --case lid3d --nodes 4 --stages validating
 python3 batch/generate.py --case lid3d --nodes 4 --size 512 --stages performance
 
+# Validation at a larger grid / higher Re: the validating stage runs multi-node under the
+# same mpiexec + GPU binding as performance, and rewrites the copied validate inputs in the
+# flare validate dir (grid.ncells/lbm.lattice_type from --size/--lattice plus the overrides)
+python3 batch/generate.py --case lid2d --nodes 2 --size 2048 --stages validating \
+    --validate-override units.Re=1000 --validate-max-step 20000
+# (same flags exist on run_scaling.py and are forwarded to generate.py; without them the
+#  copied validate inputs run unmodified)
+
 # Custom queue / allocation / walltime
 python3 batch/generate.py --case tgv2d --nodes 8 --size 4096 --queue debug-scaling --project ABC123 --walltime 00:30:00
 
@@ -79,7 +87,7 @@ python3 batch/generate.py --case tgv2d --nodes 8 --size 4096 --queue debug-scali
 python3 run_scaling.py --case lid2d --sizes 1024 2048 4096 --nodes 1 2 4 --dry-run
 ```
 
-Generated scripts live in `batch/generated/` (do not hand-edit — re-generate). Each stages compiles in the home checkout, then stages the exe + inputs to `/flare/<project>/$USER/muphfasa-benchmarking-runs/<case>_<size>_<nodes>nodes_<jobid>` and runs there (flare is required for `filesystems=flare`; the job `cd`s to `$PBS_O_WORKDIR` first). See `skills/aurora-overview.md` for queues (`debug` 1–2, `debug-scaling` 2–256, `prod` 256+), `qstat -u $USER` before submit, GPU binding (`gpu_tile_compact.sh` / `gpu_dev_compact.sh`), and proxy `proxy.alcf.anl.gov:3128`.
+Generated scripts live in `batch/generated/` (do not hand-edit — re-generate). Each stages compiles in the home checkout, then stages the exe + inputs to `/flare/<project>/$USER/muphfasa-benchmarking-runs/<case>_<size>_<nodes>nodes_<jobid>` and runs there (flare is required for `filesystems=flare`; the job `cd`s to `$PBS_O_WORKDIR` first). The validating stage stages to `/flare/<project>/$USER/muphfasa-benchmarking-runs/<case>_<size>_validate_<jobid>` and launches with the same multi-node `mpiexec -n $((NNODES*PPN)) --ppn $PPN $CPU_BIND $GPU_WRAPPER` line and PPN-based GPU binding as the performance stage (both share one launch-var selection in the script); its copied validate inputs run unmodified unless `--validate-max-step` / `--validate-override` are given, in which case they are rewritten via `apply_override` (grid.ncells, lbm.lattice_type, sim.max_step, plus any `key=value`, e.g. `--validate-override units.Re=1000 --validate-max-step 20000`) and the settings are recorded in the validate log header. See `skills/aurora-overview.md` for queues (`debug` 1–2, `debug-scaling` 2–256, `prod` 256+), `qstat -u $USER` before submit, GPU binding (`gpu_tile_compact.sh` / `gpu_dev_compact.sh`), and proxy `proxy.alcf.anl.gov:3128`.
 
 ### Queue limits
 

@@ -70,5 +70,5 @@ Every benchmark builds its own `main.cpp` (calls `bench::do_bench`), which overr
 
 ## Validate vs Perf
 
-- Validate: `inputs` (small, `amr.plot_int=200`, fcompare vs analytic) – same as `external/muphfasa/tests/regression/tgv2d`.
+- Validate: `inputs` (small, `amr.plot_int=200`, fcompare vs analytic) – same as `external/muphfasa/tests/regression/tgv2d`. In generated Aurora scripts the validating stage runs multi-node under the same `mpiexec -n $((NNODES*PPN)) --ppn $PPN` + GPU-binding line as performance. By default the copied validate inputs run unmodified; `--validate-max-step N` and repeatable `--validate-override key=value` (on `batch/generate.py` and `run_scaling.py`) rewrite them in the flare validate dir via `apply_override` — grid.ncells/lbm.lattice_type from `--size`/`--lattice` are applied too, e.g. a higher-Re lid2d validation: `--validate-override units.Re=1000 --validate-max-step 20000`.
 - Perf: `inputs.bench` (`amr.plot_int=-1`, `sim.max_step`/`bench.warmup` = 2100/100 (2D: 2000 timed) or 550/50 (3D: 500 timed), `lbm.tau` per bench). `bench.steps` (timed steps) takes precedence over `sim.max_step` and is what generated runs and restarts use.
