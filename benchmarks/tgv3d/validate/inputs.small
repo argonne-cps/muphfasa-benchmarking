@@ -13,10 +13,10 @@ sim.stop_time    = 2.0
 lbm.lattice_type = D3Q19
 lbm.u_lat        = 0.1
 
-units.ref_length    = 6.283185307179586
+units.ref_length    = 1.0
 units.ref_velocity  = 1.0
 units.ref_density   = 1.0
-units.Re            = 628.3185307179586    # = 2pi * 100  ->  nu = 1/100
+units.Re            = 1/100 # nu = 1/100
 
 bc.lo_type = Periodic  Periodic  Periodic
 bc.hi_type = Periodic  Periodic  Periodic

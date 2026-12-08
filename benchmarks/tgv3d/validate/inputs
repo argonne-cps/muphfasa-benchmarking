@@ -34,10 +34,10 @@ lbm.lattice_type = D3Q19
 lbm.u_lat        = 0.08
 
 # ── Physical units ───────────────────────────────────────────────────────
-units.ref_length    = 6.283185307179586
+units.ref_length    = 1.0
 units.ref_velocity  = 1.0
 units.ref_density   = 1.0
-units.Re            = 10053.096491487338    # = 2pi * 1600  ->  nu = 1/1600
+units.Re            = 1600 # ->  nu = 1/1600
 
 # ── Boundary conditions ──────────────────────────────────────────────────
 bc.lo_type = Periodic  Periodic  Periodic
