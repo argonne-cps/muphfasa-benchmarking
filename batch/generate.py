@@ -73,14 +73,14 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 CASE_DIM = {
-    "tgv2d": 2, "lid2d": 2,
+    "tgv2d": 2, "lid2d": 2, "shear2d": 2,
     "tgv3d": 3, "lid3d": 3, "beltrami3d": 3,
     "couette2d": 2, "couette3d": 3,
     "poiseuille2d": 2, "poiseuille3d": 3,
     "uniform2d": 2, "uniform3d": 3,
 }
 CASE_LATTICE = {
-    "tgv2d": "D2Q9", "lid2d": "D2Q9",
+    "tgv2d": "D2Q9", "lid2d": "D2Q9", "shear2d": "D2Q9",
     "tgv3d": "D3Q19", "lid3d": "D3Q19", "beltrami3d": "D3Q19",
     "couette2d": "D2Q9", "couette3d": "D3Q19",
     "poiseuille2d": "D2Q9", "poiseuille3d": "D3Q19",
@@ -93,6 +93,7 @@ CASE_LATTICE = {
 # beltrami3d). User trusts upstream for lid2d etc., so external wins.
 VALIDATE_MAP = {
     "tgv2d":        ("external/muphfasa/tests/regression/tgv2d",          None),
+    "shear2d":      ("benchmarks/shear2d/validate",                         None),
     "tgv3d":        ("benchmarks/tgv3d/validate",                           None),
     "lid2d":        ("external/muphfasa/tests/regression/lid2d",            None),
     "lid3d":        ("benchmarks/lid3d/validate",                           None),

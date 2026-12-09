@@ -66,6 +66,7 @@ from helper import (BENCH_DIR, INPUT_INFO_DIR, build_bench, drop_bench_keys, fin
 
 CASES = {
     "tgv2d": {"dim": 2, "default_lattice": "D2Q9", "bench_dir": "benchmarks/tgv2d"},
+    "shear2d": {"dim": 2, "default_lattice": "D2Q9", "bench_dir": "benchmarks/shear2d"},
     "tgv3d": {"dim": 3, "default_lattice": "D3Q19", "bench_dir": "benchmarks/tgv3d"},
     "lid2d": {"dim": 2, "default_lattice": "D2Q9", "bench_dir": "benchmarks/lid2d"},
     "lid3d": {"dim": 3, "default_lattice": "D3Q19", "bench_dir": "benchmarks/lid3d"},

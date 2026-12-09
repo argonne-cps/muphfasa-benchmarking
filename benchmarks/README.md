@@ -7,6 +7,7 @@ All benchmarks use `bench.cpp` (no I/O) and report `MLUPS`.
 | Case | Grid (bench default) | Aurora weak (per GPU) | Lattice | BC |
 |------|---------------------|----------------------|---------|----|
 | `tgv2d` | 64² (local) → 1024² | 1024²/GPU → 8192² | D2Q9 | Periodic |
+| `shear2d` | 64² → 1024² | 1024²/GPU → 8192² | D2Q9 | Periodic — 2-D shear wave u_y=u0 sin(kx), exact viscous decay exp(-nu k^2 t); init relax-vs-equilibrium test |
 | `tgv3d` | 64³ → 128³ | 128³/GPU → 512³ | D3Q19/27 | Periodic xyz (TGV) |
 | `lid2d` | 64² (local) → 1024² | 1024²/GPU → 4096² | D2Q9 | Closed cavity: NoSlip x-lo/x-hi/y-lo, MovingWall lid at y-hi (Re=100) |
 | `lid3d` | 64³ → 256³ | 256³/GPU → 1024³ | D3Q19/27 | Periodic x,y, z walls (NoSlip/MovingWall) |
@@ -16,6 +17,7 @@ All benchmarks use `bench.cpp` (no I/O) and report `MLUPS`.
 
 ```sh
 make -C benchmarks/tgv2d -j6 DIM=2
+make -C benchmarks/shear2d -j6 DIM=2
 make -C benchmarks/tgv3d -j6 DIM=3
 make -C benchmarks/lid2d -j6 DIM=2
 make -C benchmarks/lid3d -j6 DIM=3
@@ -56,7 +58,7 @@ Each generator/wrapper also prints a `for f in ...{1,2,4,8}nodes...; do qsub -W 
 
 `lid2d`/`lid3d` pin `lbm.tau` with `units.Re=100`, so the lattice lid velocity is derived as `u_lat = nu_lat*Re/N` and shrinks as the grid grows (0.1 at N=64 for `lid2d`). Sweeping `lid2d` *below* N≈43 trips the `u_lat>0.15` warning, and below N≈22 the `u_lat<0.3` assert aborts the run.
 
-Correctness checks: `benchmarks/lid2d/validate/` (mass, KE, power balance, Ghia Re=100 extrema) and `benchmarks/lid3d/validate/` (mass, KE, power balance, Albensoeder & Kuhlmann 2005 Re=1000 extrema; closed cube, see its README) — both currently fail on the pinned `muphfasa` due to the bounce-back diagonal-link bug in `muphfasa_issues.md` item 8.
+Correctness checks: `benchmarks/lid2d/validate/` (mass, KE, power balance, Ghia Re=100 extrema) and `benchmarks/lid3d/validate/` (mass, KE, power balance, Albensoeder & Kuhlmann 2005 Re=1000 extrema; closed cube, see its README) — both currently fail on the pinned `muphfasa` due to the bounce-back diagonal-link bug in `muphfasa_issues.md` item 8. `benchmarks/shear2d/validate/` checks `init.strategy=relax` vs `equilibrium` on the exact 2-D shear wave (see its README).
 
 ## Aurora
 

@@ -1,0 +1,52 @@
+# Benchmark: 2-D shear wave.
+# Doubly-periodic NxN domain, one wavelength per side (see ShearWaveAnalytic.H):
+#   u_x=0, u_y=u0*sin(k*x), rho=1 at t=0, exact viscous decay u_y=u0*sin(k*x)*exp(-nu*k^2*t),
+#   nu=(tau-0.5)/3. InitData.cpp (this directory) sets the initial condition to
+#   the exact solution at t=0; validate/main.cpp compares the solver's evolution
+#   against the exact solution at later times to test init.strategy=relax.
+
+# ── Grid ──────────────────────────────────────────────────────────────────
+grid.ncells      = 64 64    # square: one wavelength per side
+grid.max_grid_size = 64
+grid.n_ghost     = 1
+
+# ── Simulation ───────────────────────────────────────────────────────────
+# At N=64, tau=0.8 (nu_lat=0.1 below) and k=2*pi/64, the velocity field
+# decays by exp(-nu*k^2*t).
+sim.max_step     = 2100  # bench.warmup + bench steps (2D default: 100 warmup + 2000 timed)
+bench.warmup     = 100
+sim.stop_time    = -1.0     # run to max_step
+
+# ── LBM ──────────────────────────────────────────────────────────────────
+lbm.lattice_type = D2Q9
+lbm.tau          = 0.8      # pinned directly: nu_lat = (tau-0.5)*cs2 = 0.1
+
+# ── Physical units ─────────────────────────────────────────────────────────
+# units.ref_velocity doubles as the shear-wave
+# amplitude u0 (read via InputParser::refVelocity() by both InitData.cpp and
+# validate/main.cpp); it's a *physical* velocity
+units.ref_length    = 1.0
+units.ref_velocity  = 0.005
+units.Re            = 10
+
+
+# ── Boundary conditions ────────────────────────────────────────────────────
+# Fully periodic; GeometryHandler derives is_periodic from these names.
+bc.lo_type = Periodic  Periodic
+bc.hi_type = Periodic  Periodic
+
+# ── Geometry ───────────────────────────────────────────────────────────────
+geometry.prob_lo    = 0.0  0.0
+geometry.prob_hi    = 6.283185307179586  6.283185307179586
+
+
+# ── Output ─────────────────────────────────────────────────────────────────
+# Benchmark: no plotfile I/O by default; checkpoint is opt-in via bench.save_checkpoint.
+amr.plot_int        = -1
+amr.chk_int         = -1
+amr.plot_file       = plt
+amr.check_file      = chk
+bench.save_checkpoint = 0   # set to 1 to write chk<max_step> after timed region (for analysis / load-balancing)
+
+## Ensure gpu aware mpi is on
+amrex.use_gpu_aware_mpi=1

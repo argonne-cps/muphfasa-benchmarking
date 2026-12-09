@@ -1,0 +1,41 @@
+# Regression test: 2-D shear wave, exact viscous decay, init relax A/B in one process.
+# Doubly-periodic NxN domain, one wavelength per side (see ../ShearWaveAnalytic.H):
+#   u_x=0, u_y=u0*sin(k*x), rho=1 at t=0, exact decay u_y=u0*sin(k*x)*exp(-nu*k^2*t).
+# main.cpp runs this case twice, once per init.strategy (equilibrium, relax),
+# and compares both against the exact solution in lattice units.
+
+grid.ncells      = 64 64
+grid.max_grid_size = 64
+grid.n_ghost     = 1
+
+sim.max_step     = 600
+sim.stop_time    = -1.0
+
+lbm.lattice_type = D2Q9
+lbm.tau          = 0.8
+
+units.ref_length    = 1.0
+units.ref_velocity  = 0.005
+units.Re            = 10
+
+bc.lo_type = Periodic  Periodic
+bc.hi_type = Periodic  Periodic
+
+geometry.prob_lo    = 0.0  0.0
+geometry.prob_hi    = 6.283185307179586  6.283185307179586
+
+amr.plot_int        = 0
+amr.chk_int         = 0
+amr.plot_file       = plt
+amr.check_file      = chk
+
+init.tol            = 1e-10
+init.max_iter       = 20000
+init.check_interval = 10
+
+test.nsteps         = 600
+test.sample_int     = 10
+test.u_peak_ratio   = 0.8
+test.u0_tol         = 1.0e-12
+test.mass_tol       = 1.0e-12
+test.rho_peak_ratio = 1.0

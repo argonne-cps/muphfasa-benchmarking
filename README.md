@@ -7,6 +7,7 @@ Scale benchmarks for [muphfasa](https://github.com/biboyd/muphfasa) on Aurora (I
 | Case | Dim | Lattice | Sizes (weak) | Physics |
 |------|-----|---------|--------------|---------|
 | `tgv2d` | 2D | D2Q9 | 1024² → 8192² (1024²/GPU) | Taylor-Green vortex, periodic, analytical decay `exp(-2νk²t)` |
+| `shear2d` | 2D | D2Q9 | 1024² → 8192² (1024²/GPU) | 2-D shear wave, periodic, exact viscous decay `exp(-νk²t)` |
 | `tgv3d` | 3D | D3Q19/27 | 128³ → 512³ (128³/GPU) | Taylor-Green vortex 3-D, periodic, `w=0` initial; NOT an exact N-S solution for t>0 (see `Tgv3dAnalytic.H`) |
 | `lid2d` | 2D | D2Q9 | 1024² → 4096² (1024²/GPU) | Lid-driven cavity, closed square (NoSlip x-lo/x-hi/y-lo, `MovingWall` lid at y-hi), Re=100 (`inputs.bench`; override `units.Re`/`lbm.tau` for other Re) |
 | `lid3d` | 3D | D3Q19/27 | 256³ → 1024³ (256³/GPU) | Lid-driven cavity, Re=100 (`inputs.bench`; override `units.Re`/`lbm.tau` for other Re), `MovingWall` |
@@ -154,6 +155,7 @@ muphfasa-benchmarking/
                               # every benchmark (and validate/) has its own main.cpp that overrides
                               # src/main.cpp of the solver (same-named local file wins over VPATH)
     tgv2d/   GNUmakefile, inputs.bench, InitData.cpp (TGV, overrides src/Simulation/InitData.cpp)
+    shear2d/  GNUmakefile, inputs.bench, InitData.cpp, ShearWaveAnalytic.H (2-D shear wave, exact NS decay)
     tgv3d/   GNUmakefile, inputs.bench, InitData.cpp, Tgv3dAnalytic.H (3-D TGV, borrows tgv2d+beltrami3d)
     lid2d/   GNUmakefile, inputs.bench (closed 2-D lid-driven cavity, walls on all four sides)
     lid3d/   GNUmakefile, inputs.bench (lid-driven, z-wall like couette)
@@ -194,6 +196,7 @@ errors.
   - `tgv2d`: validated upstream, `external/muphfasa/tests/regression/tgv2d` (exact 2D TGV decay).
   - `beltrami3d`: validated in this repo, `benchmarks/beltrami3d/validate/` (exact 3D Beltrami decay,
     mirrors the tgv2d test — see its README for build/run/fcompare steps).
+  - `shear2d`: validated in this repo, `benchmarks/shear2d/validate/` (exact 2-D shear wave decay, mirrors `init_relax_tgv` with an exact solution — see its README).
   - `tgv3d`: `benchmarks/tgv3d/validate/` is not an `fcompare`-vs-analytic test like the other
     two — the classic 3-D TGV IC has no closed-form solution for t>0 (vortex stretching moves
     energy into other modes, unlike the 2-D TGV or the Beltrami flow, see `Tgv3dAnalytic.H`), so

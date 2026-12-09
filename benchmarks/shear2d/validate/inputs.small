@@ -1,0 +1,38 @@
+# Regression test: 2-D shear wave, exact viscous decay, init relax A/B in one process.
+# Quick local smoke: smaller grid and shorter window.
+
+grid.ncells      = 32 32
+grid.max_grid_size = 32
+grid.n_ghost     = 1
+
+sim.max_step     = 200
+sim.stop_time    = -1.0
+
+lbm.lattice_type = D2Q9
+lbm.tau          = 0.8
+
+units.ref_length    = 1.0
+units.ref_velocity  = 0.005
+units.Re            = 10
+
+bc.lo_type = Periodic  Periodic
+bc.hi_type = Periodic  Periodic
+
+geometry.prob_lo    = 0.0  0.0
+geometry.prob_hi    = 6.283185307179586  6.283185307179586
+
+amr.plot_int        = 0
+amr.chk_int         = 0
+amr.plot_file       = plt
+amr.check_file      = chk
+
+init.tol            = 1e-10
+init.max_iter       = 20000
+init.check_interval = 10
+
+test.nsteps         = 200
+test.sample_int     = 5
+test.u_peak_ratio   = 0.8
+test.u0_tol         = 1.0e-12
+test.mass_tol       = 1.0e-12
+test.rho_peak_ratio = 1.0
