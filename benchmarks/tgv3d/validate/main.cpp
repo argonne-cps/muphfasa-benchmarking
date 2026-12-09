@@ -11,10 +11,9 @@
 //     AMReX plotfiles via yt. This driver writes the plotfiles and an in-situ
 //     CSV (tgv_diagnostics.csv) with the same quantities for cross-check.
 //
-// Units: run directly in the DNS benchmark units: domain [0,2pi]^3 (= units.ref_length),
-// U0=1, nu=1/1600 (k=1, so t=0 has Ek=0.125 and <(du/dx)^2>=0.125). Because
-// units.Re = U0*ref_length/nu, the input value is 2pi*1600, not 1600. The
-// inputs file pins lbm.u_lat so tau is derived consistently; see inputs for
+// Units: run directly in the DNS benchmark units: domain [0,2pi]^3, k=1, U0=1, nu=1/1600.
+// units.ref_length = 1 is the TGV perturbation length 1/k = 1, so units.Re = U0*ref_length/nu = 1600
+// (not 2pi*1600). The inputs file pins lbm.u_lat so tau is derived consistently; see inputs for
 // the dt/step budget. Output columns are physical == benchmark units.
 
 #include "IO/InputParser.H"
@@ -44,27 +43,26 @@ struct Diagnostics {
     amrex::Real dissipation_alt = 0.0; // -dEk/dt via finite diff (check)
 };
 
-void computeDiagnostics(const amrex::MultiFab& vel_lat, const amrex::Geometry& geom,
+void computeDiagnostics(const amrex::MultiFab& vel_phys, const amrex::Geometry& geom,
                         const UnitConverter& units, Diagnostics& d)
 {
     const amrex::Real dx_phys = units.dx();
-    const amrex::Real dt_phys = units.dt();
+
     const amrex::Real nu_lat = (units.relaxationTime() - amrex::Real(0.5)) * tgv3d::kCs2;
     const amrex::Real nu_phys = units.toPhysicalViscosity(nu_lat);
-    const amrex::Real ncell = static_cast<amrex::Real>(vel_lat.boxArray().numPts());
+    const amrex::Real ncell = static_cast<amrex::Real>(vel_phys.boxArray().numPts());
 
-    amrex::Real ke_lat_sum = amrex::Real(0.5) * amrex::MultiFab::Dot(vel_lat, 0, vel_lat.nComp(), 0);
-    d.ke = ke_lat_sum * (dx_phys*dx_phys)/(dt_phys*dt_phys)/ncell;
+    d.ke = amrex::Real(0.5) * amrex::MultiFab::Dot(vel_phys, 0, vel_phys.nComp(), 0) / ncell;
 
-    amrex::MultiFab vel_g(vel_lat.boxArray(), vel_lat.DistributionMap(), vel_lat.nComp(), 1);
-    amrex::MultiFab::Copy(vel_g, vel_lat, 0, 0, vel_lat.nComp(), 0);
+    amrex::MultiFab vel_g(vel_phys.boxArray(), vel_phys.DistributionMap(), vel_phys.nComp(), 1);
+    amrex::MultiFab::Copy(vel_g, vel_phys, 0, 0, vel_phys.nComp(), 0);
 
     // tgv all bounds are periodic
     vel_g.FillBoundary(geom.periodicity());
 
-    amrex::MultiFab grad_sq(vel_lat.boxArray(), vel_lat.DistributionMap(), 1, 0);
-    amrex::MultiFab vort_sq(vel_lat.boxArray(), vel_lat.DistributionMap(), 1, 0);
-    amrex::MultiFab dudx_sq(vel_lat.boxArray(), vel_lat.DistributionMap(), 1, 0);
+    amrex::MultiFab grad_sq(vel_phys.boxArray(), vel_phys.DistributionMap(), 1, 0);
+    amrex::MultiFab vort_sq(vel_phys.boxArray(), vel_phys.DistributionMap(), 1, 0);
+    amrex::MultiFab dudx_sq(vel_phys.boxArray(), vel_phys.DistributionMap(), 1, 0);
 
     for (amrex::MFIter mfi(vel_g); mfi.isValid(); ++mfi) {
         const amrex::Box& bx = mfi.validbox();
@@ -72,8 +70,9 @@ void computeDiagnostics(const amrex::MultiFab& vel_lat, const amrex::Geometry& g
         amrex::Array4<amrex::Real> const& g2 = grad_sq.array(mfi);
         amrex::Array4<amrex::Real> const& v2 = vort_sq.array(mfi);
 
+        const amrex::Real inv_dx = amrex::Real(1.0) / dx_phys;
         amrex::ParallelFor(bx, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-            const amrex::Real h = amrex::Real(0.5);
+            const amrex::Real h = amrex::Real(0.5) * inv_dx;
             const amrex::Real dudx = h * (u(i+1,j,k,0) - u(i-1,j,k,0));
             const amrex::Real dudy = h * (u(i,j+1,k,0) - u(i,j-1,k,0));
             const amrex::Real dudz = h * (u(i,j,k+1,0) - u(i,j,k-1,0));
@@ -95,12 +94,11 @@ void computeDiagnostics(const amrex::MultiFab& vel_lat, const amrex::Geometry& g
         });
     }
 
-    const amrex::Real inv_dt2 = amrex::Real(1.0) / (dt_phys * dt_phys);
     amrex::Real g2_sum = grad_sq.sum(0);
     amrex::Real v2_sum = vort_sq.sum(0);
 
-    amrex::Real g2_phys_mean = g2_sum * inv_dt2/ncell;
-    amrex::Real v2_phys_mean = v2_sum * inv_dt2/ncell;
+    amrex::Real g2_phys_mean = g2_sum / ncell;
+    amrex::Real v2_phys_mean = v2_sum / ncell;
 
     d.dissipation = nu_phys * g2_phys_mean;
     d.enstrophy = amrex::Real(0.5) * v2_phys_mean;
@@ -149,11 +147,13 @@ int main(int argc, char* argv[])
         csv << "step,time_phys,time,Ek,dissipation,enstrophy\n";
 
         auto doSample = [&](int step, bool refresh_macro = true) {
-            // updateMacroscopic(step, phys) streams m_fin first, so at t=0 it would return a
-            // lattice-smoothed IC; the t=0 sample reads m_vel as set by initData.
-            // phys=false keeps m_vel in lattice units, which is what computeDiagnostics
-            // expects (it applies the dx_phys/dt_phys conversion itself).
-            if (refresh_macro) sim->updateMacroscopic(step, false);
+            // refresh_macro=true: updateMacroscopic streams m_fin first, then
+            // converts rho/vel to physical units in place (its default), so
+            // diagnostics and plotfiles see the same physical macros.
+            // refresh_macro=false (t=0): do not stream; only convert the
+            // cached macros, preserving the analytic IC in m_vel.
+            if (refresh_macro) sim->updateMacroscopic(step);
+            else sim->convertMacroToPhysical();
             Diagnostics d;
             d.step = step;
             d.time_phys = units.toPhysicalTime(sim->time());
@@ -174,7 +174,8 @@ int main(int argc, char* argv[])
             csv.flush();
         };
 
-        // Initial sample at t=0 before any advance
+        // Initial sample at t=0 before any advance. refresh_macro=false: no
+        // streaming, just convert the IC macros (lattice) to physical units.
         doSample(0, false);
 
         for (int step = 0; step <= max_step; ++step) {
