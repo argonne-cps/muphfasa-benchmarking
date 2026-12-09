@@ -31,9 +31,17 @@
 // Re/amplitude/duration despite the vortex stretching described above (see
 // validate/README.md and the comment in validate/main.cpp).
 //
-// rho is held at 1 (weak-compressibility assumption, Ma<<1), as in
-// BeltramiAnalytic.H, rather than attempting the 2-D TGV's second-order
-// density correction.
+// rho carries the t=0 pressure-consistent (second-order in U0) correction,
+// analogous to the 2-D TGV's exactRho:
+//
+//   rho(x,y,z,0) = 1 + (U0^2/(16*cs^2)) *
+//                      (cos(2*k*x) + cos(2*k*y)) * (cos(2*k*z) + 2)
+//
+// This is the zero-mean pressure that satisfies the pressure Poisson equation
+// for the initial velocity field, laplacian(p) = -div((u.grad)u).  Starting
+// with uniform rho instead leaves an unbalanced pressure gradient and launches
+// an acoustic startup transient.  Like initUVW(), this is only the t=0 field;
+// it is not an exact t>0 solution of the 3-D equations.
 //
 // Used by InitData.cpp (t=0)
 // Lattice units dx=dt=1, cell centers at x=i+0.5 etc.
@@ -62,9 +70,14 @@ inline void initUVW(amrex::Real x, amrex::Real y, amrex::Real z,
 }
 
 inline amrex::Real initRho(amrex::Real x, amrex::Real y, amrex::Real z,
-                            amrex::Real k, amrex::Real u0, amrex::Real nu, amrex::Real t) noexcept {
-    amrex::ignore_unused(x,y,z,k,u0,nu,t);
-    return amrex::Real(1.0);
+                           amrex::Real k, amrex::Real u0, amrex::Real nu, amrex::Real t) noexcept {
+    amrex::ignore_unused(nu,t);
+    const amrex::Real k2x = amrex::Real(2.0) * k * x;
+    const amrex::Real k2y = amrex::Real(2.0) * k * y;
+    const amrex::Real k2z = amrex::Real(2.0) * k * z;
+    return amrex::Real(1.0) +
+           (u0 * u0 / (amrex::Real(16.0) * kCs2)) *
+           (std::cos(k2x) + std::cos(k2y)) * (std::cos(k2z) + amrex::Real(2.0));
 }
 
 }} // namespace muphfasa::tgv3d
