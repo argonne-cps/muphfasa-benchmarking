@@ -27,15 +27,15 @@ Two complementary layers:
 
 - `inputs` — default **N=512, Re=1600, t=20, u_lat=0.1** (matches the
   512³ DNS). Runs in the benchmark's own units: domain `[0,2π]³`,
-  `units.ref_length=2π`, `U₀=1`, `ν=1/1600`, so results compare 1:1 with
+  `units.ref_length=1` (the TGV perturbation length `1/k`, `k=1`), `U₀=1`, `ν=1/1600`, so results compare 1:1 with
   `TGV_Re1600.dat` (t=0: `E_k=0.125`, `⟨(∂u/∂x)²⟩=0.125`). Note
-  `units.Re = U₀·ref_length/ν = 2π·1600` (muphfasa's Re is built on
-  `ref_length`). At N=512 `dx=2π/512`, `dt=u_lat·dx/U₀≈1.23e-3`, `τ≈0.515`,
+  `units.Re = U₀·ref_length/ν = 1600` (muphfasa's Re is built on
+  `ref_length = 1/k`, not the domain length). At N=512 `dx=2π/512`, `dt=u_lat·dx/U₀≈1.23e-3`, `τ≈0.515`,
   so `t=20` takes ~16.3k steps; `amr.plot_int=163` gives ~100 outputs
   (Δt≈0.2, ~300 GB — increase if disk-limited). `bench.sample_int` sets the
   in-situ CSV cadence (defaults to `plot_int`).
 - `inputs.small` — N=64, Re_bench=100 smoke test (t=2, ~200 steps) for local
-  sanity without HPC (`units.Re = 2π·100`). Energy-balance error is numerical
+  sanity without HPC (`units.Re = 100`). Energy-balance error is numerical
   dissipation of the coarse LBM grid: ~19% (N=32), ~7% (N=64), ~3% (N=128).
   Re=1600 at small N is unstable (`τ→0.5`); lower Re for small N.
 

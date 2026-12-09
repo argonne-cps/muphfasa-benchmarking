@@ -9,10 +9,11 @@
 # Units: the DNS reference uses domain (2pi)^3, k=1, U0=1, nu=1/1600, so the
 # simulation is run directly in those units and results compare 1:1 to
 # TGV_Re1600.dat (t=0: Ek=0.125, <(du/dx)^2>=0.125).
-#   domain length  = units.ref_length = 2pi   (muphfasa sets dx = ref_length/N,
-#                                              and InitData uses k = 2pi/(N dx) = 1)
-#   units.Re       = U0 * ref_length / nu = 2pi * 1600
-# NOTE: units.Re is based on ref_length, so it is 2pi*Re_bench, NOT 1600.
+#   domain length  = 2pi (geometry.prob_hi); muphfasa sets dx = L_dom/N and
+#                    InitData uses k = 2pi/(N dx) = 1.
+#   units.ref_length = 1 = 1/k, the TGV perturbation length, so
+#   units.Re       = U0 * ref_length / nu = 1600.
+# NOTE: units.Re is based on ref_length (1/k), not the domain length.
 #
 
 # ── Grid ──────────────────────────────────────────────────────────────────
@@ -21,16 +22,17 @@ grid.max_grid_size = 64           # chop into 64^3 boxes for MPI distribution
 grid.n_ghost      = 1
 
 # ── Simulation ────────────────────────────────────────────────────────────
-# Benchmark time t=20 in L_ref/U0 units. With L_ref=1, U0=1, t_phys=20.
-# Lattice: dx=L_ref/N=1/768, dt=u_lat*dx/U0, steps = t_phys/dt.
-# At u_lat=0.08, dt=9.76e-5, steps=204800.
+# Benchmark time t=20 in domain/U0 units (L_dom=2pi, U0=1).
+# Lattice: dx=L_dom/N=2pi/768, dt=u_lat*dx/U0, steps = t_phys/dt.
+# At u_lat=0.08, dt=6.54e-4, steps~30558 for t_phys=20.
 sim.max_step     = 34000
 sim.stop_time    = 20.0
 
 # ── LBM ──────────────────────────────────────────────────────────────────
 lbm.lattice_type = D3Q19
-# Pin u_lat (lattice ref velocity). At Re=1600, tau=0.5+nu*u_lat/(U*dx*cs2)
-# with nu=1/1600, dx=1/768 => tau=0.5+0.9375*u_lat. u_lat=0.08 => tau=0.615.
+# Pin u_lat (lattice ref velocity). nu_lat = nu_phys*dt/dx^2 with
+# nu_phys=1/1600, dx=2pi/768, dt=u_lat*dx => tau=0.5+nu_lat/cs2.
+# u_lat=0.08 => nu_lat=0.00611, tau=0.518.
 lbm.u_lat        = 0.08
 
 # ── Physical units ───────────────────────────────────────────────────────

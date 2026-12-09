@@ -9,10 +9,11 @@
 # Units: the DNS reference uses domain (2pi)^3, k=1, U0=1, nu=1/1600, so the
 # simulation is run directly in those units and results compare 1:1 to
 # TGV_Re1600.dat (t=0: Ek=0.125, <(du/dx)^2>=0.125).
-#   domain length  = units.ref_length = 2pi   (muphfasa sets dx = ref_length/N,
-#                                              and InitData uses k = 2pi/(N dx) = 1)
-#   units.Re       = U0 * ref_length / nu = 2pi * 1600
-# NOTE: units.Re is based on ref_length, so it is 2pi*Re_bench, NOT 1600.
+#   domain length  = 2pi (geometry.prob_hi); muphfasa sets dx = L_dom/N and
+#                    InitData uses k = 2pi/(N dx) = 1.
+#   units.ref_length = 1 = 1/k, the TGV perturbation length, so
+#   units.Re       = U0 * ref_length / nu = 1600.
+# NOTE: units.Re is based on ref_length (1/k), not the domain length.
 #
 
 # ── Grid ──────────────────────────────────────────────────────────────────
@@ -21,9 +22,9 @@ grid.max_grid_size = 64           # chop into 64^3 boxes for MPI distribution
 grid.n_ghost      = 1
 
 # ── Simulation ────────────────────────────────────────────────────────────
-# Benchmark time t=20 in L_ref/U0 units. With L_ref=2pi, U0=1, t_phys=20.
-# Lattice: dx=L_ref/N=2pi/1536, dt=u_lat*dx/U0, steps = t_phys/dt.
-# At u_lat=0.08, dt=3e-4, steps=62000.
+# Benchmark time t=20 in domain/U0 units (L_dom=2pi, U0=1).
+# Lattice: dx=L_dom/N=2pi/1536, dt=u_lat*dx/U0, steps = t_phys/dt.
+# At u_lat=0.08, dt=3.27e-4, steps~61100 for t_phys=20.
 sim.max_step     = 62000
 sim.stop_time    = 20.0
 
